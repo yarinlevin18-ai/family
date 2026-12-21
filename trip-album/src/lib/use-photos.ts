@@ -57,10 +57,10 @@ export function usePhotos(options?: { onLiveInsert?: (p: Photo) => void }) {
     }
   }, []);
 
-  const removePhoto = useCallback(async (photo: Photo, uploaderName: string) => {
+  const removePhoto = useCallback(async (photo: Photo) => {
     setPhotos((prev) => prev?.filter((p) => p.id !== photo.id) ?? prev);
     try {
-      await deletePhoto(photo, uploaderName);
+      await deletePhoto(photo);
     } catch (e) {
       // Put it back where it was (newest first ordering).
       setPhotos((prev) => {

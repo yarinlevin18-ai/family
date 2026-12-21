@@ -1,4 +1,4 @@
-import { supabase, PHOTOS_BUCKET } from "./supabase";
+import { supabase, PHOTOS_BUCKET, isOwnStorageUrl } from "./supabase";
 import { PHOTO_COLUMNS, type Photo } from "./types";
 import { mediaTypeOf, safeFileName } from "./format";
 import { perceptualHash } from "./hash";
@@ -10,7 +10,8 @@ export async function fetchPhotos(): Promise<Photo[]> {
     .select(PHOTO_COLUMNS)
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return (data ?? []) as Photo[];
+  // Only show media that lives in this project's own storage bucket.
+  return ((data ?? []) as Photo[]).filter((p) => isOwnStorageUrl(p.url));
 }
 
 export async function setFavorite(id: string, value: boolean) {
@@ -102,19 +103,19 @@ export async function uploadPhoto(
   } = supabase.storage.from(PHOTOS_BUCKET).getPublicUrl(path);
 
   return withRetry(async () => {
-    const { data, error } = await supabase
-      .from("photos")
-      .insert({
-        uploader_name: uploaderName,
-        url: publicUrl,
-        caption: caption.trim() || null,
-        media_type: type,
-        phash,
-      })
-      .select(PHOTO_COLUMNS)
-      .single();
+    // add_photo() checks the file really is in the bucket and hands back a
+    // secret delete token, kept only on this device.
+    const { data, error } = await supabase.rpc("add_photo", {
+      p_uploader_name: uploaderName,
+      p_url: publicUrl,
+      p_caption: caption.trim() || null,
+      p_media_type: type,
+      p_phash: phash,
+    });
     if (error) throw new Error(error.message);
-    return data as Photo;
+    const { delete_token, ...photo } = data as Photo & { delete_token: string };
+    saveDeleteToken(photo.id, delete_token);
+    return photo as Photo;
   });
 }
 
@@ -144,18 +145,23 @@ export async function setPick(pickId: string, groupIds: string[]) {
 }
 
 /**
- * Delete a photo you uploaded. The database function only removes rows whose
- * uploader_name matches; it returns the storage path so the file can go too.
+ * Delete a photo uploaded from this device. The database function checks the
+ * delete token saved at upload time and returns the storage path so the file
+ * can go too. Photos without a saved token can't be deleted from the app.
  */
-export async function deletePhoto(photo: Photo, uploaderName: string): Promise<void> {
+export async function deletePhoto(photo: Photo): Promise<void> {
+  const token = loadDeleteTokens()[photo.id];
+  if (!token) throw new Error("אפשר למחוק רק תמונות שהועלו מהמכשיר הזה");
+
   const { data, error } = await supabase.rpc("delete_photo", {
     p_id: photo.id,
-    p_uploader: uploaderName,
+    p_token: token,
   });
   if (error) throw new Error(error.message);
-  if (data === null) throw new Error("אפשר למחוק רק תמונות שהועלו בשם שלך");
+  if (data === null) throw new Error("אפשר למחוק רק תמונות שהועלו מהמכשיר הזה");
+  forgetDeleteToken(photo.id);
 
-  // Best effort: the row is gone, so the file is now an orphan and removable.
+  // Best effort: delete_photo() released the file, so storage now lets it go.
   await supabase.storage.from(PHOTOS_BUCKET).remove([data as string]);
 }
 
@@ -170,7 +176,10 @@ export function subscribePhotos(handlers: {
     .on(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "photos" },
-      (payload) => handlers.onInsert(payload.new as Photo)
+      (payload) => {
+        const photo = payload.new as Photo;
+        if (isOwnStorageUrl(photo.url)) handlers.onInsert(photo);
+      }
     )
     .on(
       "postgres_changes",
@@ -204,4 +213,37 @@ export function saveName(name: string) {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * Delete tokens of photos uploaded from this device, by photo id. They are the
+ * only proof of ownership: the server never shows them to anyone else.
+ */
+const TOKENS_KEY = "trip-album:delete-tokens";
+
+export function loadDeleteTokens(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TOKENS_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDeleteTokens(tokens: Record<string, string>) {
+  try {
+    localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens));
+  } catch {
+    /* ignore */
+  }
+}
+
+function saveDeleteToken(id: string, token: string) {
+  writeDeleteTokens({ ...loadDeleteTokens(), [id]: token });
+}
+
+function forgetDeleteToken(id: string) {
+  const tokens = loadDeleteTokens();
+  delete tokens[id];
+  writeDeleteTokens(tokens);
 }

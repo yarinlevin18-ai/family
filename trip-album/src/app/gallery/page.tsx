@@ -11,7 +11,7 @@ import { useToast } from "@/components/toast";
 import { usePhotos } from "@/lib/use-photos";
 import { buildGroups, collapse, type FileMeta } from "@/lib/groups";
 import { fetchFileMeta } from "@/lib/photos";
-import { loadSavedName } from "@/lib/photos";
+import { loadDeleteTokens } from "@/lib/photos";
 import type { Photo } from "@/lib/types";
 
 type Filter = "all" | "favorites" | "image" | "video";
@@ -34,7 +34,7 @@ export default function GalleryPage() {
   const [query, setQuery] = useState("");
   const [oldestFirst, setOldestFirst] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [myName, setMyName] = useState("");
+  const [myIds, setMyIds] = useState<Set<string>>(new Set());
   const [collapseDupes, setCollapseDupes] = useState(true);
   const [files, setFiles] = useState<Map<string, FileMeta>>(new Map());
   const [toDelete, setToDelete] = useState<Photo | null>(null);
@@ -42,16 +42,16 @@ export default function GalleryPage() {
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
 
   useEffect(() => {
-    // The name saved on the upload page decides which photos show a delete button.
+    // Photos uploaded from this device (with a saved delete token) show a delete button.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMyName(loadSavedName().trim());
-  }, []);
+    setMyIds(new Set(Object.keys(loadDeleteTokens())));
+  }, [photos]);
 
   useEffect(() => {
     fetchFileMeta().then(setFiles).catch(() => {});
   }, []);
 
-  const isMine = (p: Photo) => myName.length > 0 && p.uploader_name === myName;
+  const isMine = (p: Photo) => myIds.has(p.id);
 
   const uploaders = useMemo(() => {
     const counts = new Map<string, number>();
@@ -93,7 +93,7 @@ export default function GalleryPage() {
     if (!toDelete) return;
     setDeleting(true);
     try {
-      await removePhoto(toDelete, myName);
+      await removePhoto(toDelete);
       if (openId === toDelete.id) setOpenId(null);
       toast("success", "התמונה נמחקה");
       setToDelete(null);
