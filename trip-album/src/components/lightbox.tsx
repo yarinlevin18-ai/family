@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Download, Heart, Share, Trash, X } from "./i
 import { Media } from "./media";
 import { useToast } from "./toast";
 import { formatFullDate } from "@/lib/format";
+import { isOwnStorageUrl } from "@/lib/supabase";
 import type { Photo } from "@/lib/types";
 
 export function Lightbox({
@@ -124,9 +125,11 @@ export function Lightbox({
               <Trash />
             </button>
           )}
-          <a className="icon-btn" href={photo.url} download target="_blank" rel="noreferrer" aria-label="הורדה">
-            <Download />
-          </a>
+          {isOwnStorageUrl(photo.url) && (
+            <a className="icon-btn" href={photo.url} download target="_blank" rel="noreferrer" aria-label="הורדה">
+              <Download />
+            </a>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="סגירה">
             <X />
           </button>
