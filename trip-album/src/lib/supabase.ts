@@ -1,17 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Set both in .env.local (see .env.local.example) and in the Vercel project.
 // The publishable key is meant to be shipped to browsers; row-level security
-// and the bucket policies limit what it can do.
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// and the bucket policies (see supabase/migrations/0005_lockdown.sql) limit
+// what it can do. The defaults point at the provisioned trip-album project so
+// the deployed site keeps building; set NEXT_PUBLIC_SUPABASE_URL and
+// NEXT_PUBLIC_SUPABASE_ANON_KEY (see .env.local.example) to use another one.
+const DEFAULT_URL = "https://zgfkoyqlnshiivyzhumz.supabase.co";
+const DEFAULT_KEY = "sb_publishable_iDSeFwvNBfzt2aUn6amSLg_pRyT6XL9";
 
-if (!url || !anonKey) {
-  throw new Error(
-    "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY. " +
-      "Copy .env.local.example to .env.local (or set them in Vercel) and restart."
-  );
-}
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_URL;
+const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_KEY;
 
 export const supabase = createClient(url, anonKey);
 
